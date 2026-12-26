@@ -1,23 +1,49 @@
-# When Does a 3D Generation Comparison Count?
-### Classifying Model Comparisons over a Family of Evaluation Protocols
+# Do Image-to-3D Rankings Survive the Evaluation Protocol?
 
-**Pengtao Huang** — Xiamen University
+Pengtao Huang, Zixu Lin, Jiangtao Liu, Tao Liu, Zihan Zhao
 
-📄 [Paper (PDF)](paper.pdf) · Preprint, December 2026
+[Paper (PDF)](paper.pdf), preprint, December 2026
 
-## Abstract
-When one image-to-3D model beats another by a few percent in Chamfer distance or F-score, is that comparison supported, practically negligible, or unresolved? Evaluation protocols differ in normalization, alignment, sampling and thresholds: in a census of 30 open-source projects, only 2 release code that recomputes their reported geometric numbers, and 70% of relevant evaluation choices are incompletely documented or contradictory. We introduce a pre-registered procedure that classifies the evidence for every model pair, per metric, within a declared family of comparable protocols and practical margins (robust ordering, practical equivalence, excluded advantage, supported reversal, or unresolved), using simultaneous intervals and replication across generation seeds. On 200 Google Scanned Objects and five generators, both seed analyses supported 1 robust ordering and 3 excluded advantages under Chamfer distance and 2 excluded advantages under F-score. No reversal was supported within the headline family, which at this sample size is not evidence that none exists. Most other pairs stayed unresolved; post hoc, interval width alone blocked the nearest conclusion in 8 of 10 Chamfer and 13 of 15 F-score cases. Which conclusions are reachable depends on the declared family: in a family widened, on 32 objects, to protocols that skip normalization or alignment, every supported reversal had one direction witnessed only by protocols without scale normalization. Published directions for three claim groups held in both seed analyses for only 1 of 19 distinct tests, and no primary resolution carried over to 97 OmniObject3D scans. The harness and a one-line evaluation signature will be released.
+Image-to-3D generators are compared by geometry scores. Before scoring, an output is usually resized and aligned to the reference. How this is done can
+decide the comparison. If each mesh is scaled by its own bounding box and then aligned rigidly, the score depends on which way the reference faces:
+the size of a box changes when a mesh is turned, and turning it back afterwards does not undo that. When the alignment also fits a scale, the order of the
+generators in our tests hardly depends on the facing.
 
-## Code and data
-The evaluation harness, analysis scripts, per-object scores and census data will be released in this repository.
+`score_shapes.py` computes both scores from folders of meshes, so that a paper can report them next to each other.
+
+## Usage
+
+```bash
+pip install -r requirements.txt
+python score_shapes.py --references refs/ \
+    --predictions modelA=outA_seed0,outA_seed1 --predictions modelB=outB --out scores.csv
+```
+
+`refs/` holds one mesh per object (`.glb`, `.gltf`, `.obj`, `.ply`, `.stl` or `.off`). Every prediction folder holds one mesh per object under the same file name.
+Several folders for one model are several generation seeds. The script prints the mean Chamfer distance and F-score of every model after rigid alignment and with
+a fitted scale, both rankings, and the pairs whose order changes. `scores.csv` has one row per object, model, seed and alignment.
+A missing or unreadable mesh stops the run.
+
+What it does with each pair of meshes:
+
+1. Prediction and reference are centred on their bounding boxes and divided by the longest edge.
+2. The prediction is turned to the best of 24 axis-aligned rotations and refined by ICP, once rigidly and once with one fitted scale.
+3. Chamfer distance (not squared, average of the two directions) and F-score (threshold 0.5% of the longest edge) use 10,000 points per surface.
+
+The references are used as they are stored. State in the paper which way they face.
+
+A fitted scale compares shapes. It does not count a wrong size, and it can make up for part of a wrong proportion, so report the score after rigid alignment as well.
 
 ## Citation
+
 ```bibtex
-@misc{huang2026when,
-  title  = {When Does a 3D Generation Comparison Count? Classifying Model Comparisons over a Family of Evaluation Protocols},
-  author = {Huang, Pengtao},
+@misc{huang2026rankings,
+  title  = {Do Image-to-3D Rankings Survive the Evaluation Protocol?},
+  author = {Huang, Pengtao and Lin, Zixu and Liu, Jiangtao and Liu, Tao and Zhao, Zihan},
   year   = {2026},
   note   = {Preprint},
-  url    = {https://github.com/huangpengtao00-dotcom/when-does-3d-comparison-count}
+  url    = {https://github.com/huangpengtao00-dotcom/image-to-3d-eval-protocol}
 }
 ```
+
+An earlier version of this preprint had the title "When Does a 3D Generation Comparison Count? Classifying Model Comparisons over a Family of Evaluation Protocols".
