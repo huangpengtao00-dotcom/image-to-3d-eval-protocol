@@ -22,17 +22,24 @@ python score_shapes.py --references refs/ \
 `refs/` holds one mesh per object (`.glb`, `.gltf`, `.obj`, `.ply`, `.stl` or `.off`). Every prediction folder holds one mesh per object under the same file name.
 Several folders for one model are several generation seeds. The script prints the mean Chamfer distance and F-score of every model after rigid alignment and with
 a fitted scale, both rankings, and the pairs whose order changes. `scores.csv` has one row per object, model, seed and alignment.
-A missing or unreadable mesh stops the run.
+Scores are averaged over the seeds. A reference without a prediction, or an unreadable mesh, stops the run; predictions without a reference are not scored, and
+their number is printed. One pair of meshes takes about 8 seconds on one CPU core.
 
 What it does with each pair of meshes:
 
 1. Prediction and reference are centred on their bounding boxes and divided by the longest edge.
 2. The prediction is turned to the best of 24 axis-aligned rotations and refined by ICP, once rigidly and once with one fitted scale.
-3. Chamfer distance (not squared, average of the two directions) and F-score (threshold 0.5% of the longest edge) use 10,000 points per surface.
+3. Chamfer distance (not squared, average of the two directions) compares 10,000 points per surface.
+4. F-score (out of 100, threshold 0.5% of the longest edge) compares 200,000 points of each surface with 1,000,000 of the other. With few points even an exact copy
+   scores far below 100, because the nearest sampled point is often farther away than the threshold.
 
 The references are used as they are stored. State in the paper which way they face.
 
 A fitted scale compares shapes. It does not count a wrong size, and it can make up for part of a wrong proportion, so report the score after rigid alignment as well.
+
+## License
+
+The script is released under the MIT license (`LICENSE`). The license does not cover the paper.
 
 ## Citation
 

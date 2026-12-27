@@ -9,10 +9,12 @@ For every object:
   1. prediction and reference are each centred on their bounding box and divided by its longest edge;
   2. the prediction is turned to the best of 24 axis-aligned rotations (a short rigid ICP from each) and refined by ICP that matches points
      in both directions: once rigidly, once with one scale for the whole mesh fitted together with the rotation and the shift;
-  3. Chamfer distance (not squared, average of the two directions) and F-score (threshold 0.5% of the longest edge) on 10,000 points per surface.
+  3. Chamfer distance (not squared, average of the two directions) compares 10,000 points per surface;
+  4. F-score (out of 100, threshold 0.5% of the longest edge) compares 200,000 points of each surface with 1,000,000 of the other. With few points
+     even an exact copy scores far below 100, because the nearest sampled point is often farther away than the threshold.
 
 References are used as they are stored. The longest edge of a bounding box depends on which way a mesh faces, so say in the paper which way your
-references face. A missing or unreadable mesh stops the run: nothing is skipped.
+references face. A reference without a prediction, or an unreadable mesh, stops the run. Predictions without a reference are not scored; their number is printed.
 """
 from __future__ import annotations
 
@@ -29,7 +31,8 @@ import trimesh
 from scipy.spatial import cKDTree
 
 ALIGNMENTS, METRICS = ("rigid", "fitted_scale"), ("chamfer", "fscore")
-POINTS, THRESHOLD = 10_000, 0.005  # the longest edge of the box has length 1
+POINTS = 10_000  # per surface, for the Chamfer distance
+THRESHOLD, F_POINTS, F_QUERIES = 0.005, 1_000_000, 200_000  # F-score; the longest edge of the box has length 1
 ICP_SEED, SHORT, FULL, SCALE_BOUNDS = 54321, (2000, 20), (4000, 100), (0.5, 2.0)  # (points, largest number of updates)
 MESH_FILES = (".glb", ".gltf", ".obj", ".ply", ".stl", ".off")
 PRED, REF = 0, 1
@@ -108,6 +111,21 @@ def icp(src: np.ndarray, dst: np.ndarray, start: np.ndarray, updates: int, with_
     return err, s_tot, r_tot, t_tot
 
 
+def ordered(p: np.ndarray) -> np.ndarray:
+    """The same points sorted along a space-filling curve: the searches below run faster, the distances are identical."""
+    q = ((p - p.min(0)) / (np.ptp(p, axis=0).max() + 1e-9) * 1023).astype(np.uint64)
+    key = np.zeros(len(p), np.uint64)
+    for bit, axis in itertools.product(range(10), range(3)):
+        key |= ((q[:, axis] >> np.uint64(bit)) & np.uint64(1)) << np.uint64(3 * bit + axis)
+    return p[np.argsort(key, kind="stable")]
+
+
+def dense(tri: np.ndarray, side: int):
+    """F_POINTS points in a search tree, and the first F_QUERIES of them."""
+    x = sample(tri, F_POINTS, ICP_SEED, side)
+    return ordered(x[:F_QUERIES]), cKDTree(ordered(x))
+
+
 def score(pred: np.ndarray, ref: np.ndarray) -> dict:
     """{"rigid": (Chamfer, F-score), "fitted_scale": (Chamfer, F-score), "scale": fitted scale} for the triangles of one pair."""
     p, g = to_unit_box(pred), to_unit_box(ref)
@@ -115,13 +133,15 @@ def score(pred: np.ndarray, ref: np.ndarray) -> dict:
     _, _, r, t = min((icp(a, b, start, SHORT[1], False) for start in axis_rotations()), key=lambda x: x[0])
     p = p @ r.T + t
     a, b = sample(p, FULL[0], ICP_SEED, PRED), sample(g, FULL[0], ICP_SEED, REF)
-    out = {}
+    out, y, (g_points, g_tree) = {}, sample(g, POINTS, 0, REF), dense(g, REF)
     for name in ALIGNMENTS:
         _, s, r, t = icp(a, b, np.eye(3), FULL[1], name == "fitted_scale", tol=1e-9)
-        x, y = sample(p @ (s * r).T + t, POINTS, 0, PRED), sample(g, POINTS, 0, REF)
-        d1, d2 = cKDTree(y).query(x)[0], cKDTree(x).query(y)[0]
-        precision, recall = float((d1 < THRESHOLD).mean()), float((d2 < THRESHOLD).mean())
-        out[name] = ((float(d1.mean()) + float(d2.mean())) / 2, 2 * precision * recall / (precision + recall) if precision + recall else 0.0)
+        q = p @ (s * r).T + t
+        x = sample(q, POINTS, 0, PRED)
+        chamfer = (float(cKDTree(y).query(x)[0].mean()) + float(cKDTree(x).query(y)[0].mean())) / 2
+        q_points, q_tree = dense(q, PRED)
+        precision, recall = (float((tree.query(points)[0] < THRESHOLD).mean()) for tree, points in ((g_tree, q_points), (q_tree, g_points)))
+        out[name] = (chamfer, 100 * 2 * precision * recall / (precision + recall) if precision + recall else 0.0)
     out["scale"] = s
     return out
 
@@ -179,6 +199,9 @@ def main() -> int:
     missing = [k for k, p, _ in tasks if p is None]
     if missing:
         raise SystemExit(f"{len(missing)} predictions are missing, first: {missing[:5]}")
+    extra = sum(len(set(f) - set(refs)) for fs in folders.values() for f in fs)
+    if extra:
+        print(f"note: {extra} predictions have no reference and are not scored", file=sys.stderr)
     for x in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
         os.environ.setdefault(x, "1")
     rows, failed = {}, []
