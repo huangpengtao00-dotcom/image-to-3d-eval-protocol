@@ -5,9 +5,9 @@ Pengtao Huang, Zixu Lin, Jiangtao Liu, Tao Liu, Zihan Zhao
 [Paper (PDF)](paper.pdf), preprint, December 2026
 
 Image-to-3D generators are compared by geometry scores. Before scoring, an output is usually resized and aligned to the reference. How this is done can
-decide the comparison. If each mesh is scaled by its own bounding box and then aligned rigidly, the score depends on which way the reference faces:
-the size of a box changes when a mesh is turned, and turning it back afterwards does not undo that. When the alignment also fits a scale, the order of the
-generators in our tests hardly depends on the facing.
+decide the comparison. If each mesh is scaled by its own bounding box and then aligned rigidly, the score depends on how the reference is oriented:
+the size of a box changes when a mesh is rotated, and rotating it back afterwards does not undo that. When the alignment also fits a scale, the order of the
+generators in our tests hardly depends on the orientation.
 
 `score_shapes.py` computes both scores from folders of meshes, so that a paper can report them next to each other.
 
@@ -33,7 +33,8 @@ What it does with each pair of meshes:
 4. F-score (out of 100, threshold 0.5% of the longest edge) compares 200,000 points of each surface with 1,000,000 of the other. With few points even an exact copy
    scores far below 100, because the nearest sampled point is often farther away than the threshold.
 
-The references are used as they are stored. State in the paper which way they face.
+The references are used as they are in the folder. State in the paper how they are oriented: as stored in the dataset, rotated to face the input camera, or also
+tilted like it.
 
 A fitted scale compares shapes. It does not count a wrong size, and it can make up for part of a wrong proportion, so report the score after rigid alignment as well.
 
